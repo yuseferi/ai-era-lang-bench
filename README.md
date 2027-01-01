@@ -48,6 +48,31 @@ On a real source tree the two are within ±12%.
 | Rebuild to a binary | 10,294 ms | 1,952 ms | **941 ms** |
 | Peak memory of the rebuild | 2,756 MB | 517 MB | **315 MB** |
 
+### How much of the seven tools sits behind FFI or unsafe (static scan, Blood 0.0.30 packages)
+
+A checker only protects the code it can see. This counts, for each tool and each Blood package it
+depends on, the lines that touch the C boundary (`extern service`, `@c_fn`, `@export`,
+`std.os.Libc`, `std.Unsafe`, `allow_ffi`). Capability declarations and tests count too, so the FFI
+column is an upper bound.
+
+| Tool | Own lines | Own FFI lines | Blood dependencies: FFI lines / lines (`*` = granted `allow_ffi`) |
+|---|---|---|---|
+| hadolint port | 819 | 0 | none |
+| actionlint port | 3,426 | 0 | regex 0 / 44,102 |
+| apidiff | 698 | 0 | none |
+| load generator | 507 | 0 | http 0 / 130,408, tls 0 / 27,370 |
+| lychee port | 319 | 0 | walk\* 65 / 11,767, regex 0 / 44,102, md 0 / 11,044 |
+| repocheck | 200 | 0 | walk\* 65 / 11,767 |
+| watchexec port | 267 | 3 (capability declarations, no direct calls) | watch\* 125 / 16,220, walk\* 65 / 11,767 |
+
+- No tool wraps a C library on its hot path. Regex, HTTP and TLS are pure Blood.
+- `walk` makes one macOS call (`getattrlistbulk`); `watch` uses FSEvents on macOS and inotify/epoll on Linux.
+- `tls/awslc` (AWS-LC bindings), `http/h3` and `watch/cabi` are separate opt-in packages. A plain
+  `Dep` on the parent does not link them, and a fetched package cannot call C without `allow_ffi`.
+- Pure-Blood TLS cuts both ways: the checker sees the crypto, but the crypto is new and unaudited.
+- Below all of this sit the runtime and system calls, the same boundary as Go's runtime or Rust's std.
+- This is a static scan of source and manifests, not a runtime profile of which paths are hot.
+
 ## Run it yourself
 
 Requirements: current stable releases of Blood (`blood update` or a [release](https://github.com/anomalyco/blood/releases)), Go and Rust, a C compiler, Python 3.10+, and [ripgrep](https://github.com/BurntSushi/ripgrep) for the grep benchmark.
@@ -68,6 +93,10 @@ scripts/edit_loop.py ws --runs 5
 
 # 4. Safety reproduction
 (cd safety/bounds-3996 && blood test --dev app.blood && blood test --release app.blood)
+
+# 5. FFI / unsafe scan of the seven tools (writes results/ffi-scan.json)
+for t in hadolint lychee actionlint watchexec load apidiff repocheck; do git clone -q --depth 1 https://github.com/yuseferi/blood-$t; done
+scripts/ffi_scan.py --blood-src ./blood blood-hadolint blood-lychee blood-actionlint blood-watchexec blood-load blood-apidiff blood-repocheck
 ```
 
 ## Methodology
