@@ -1,0 +1,11 @@
+namespace app
+
+struct Bad {}
+
+fn fails() -> u64 fails { Bad } { fail Bad {} }
+
+fn direct(v: Vec<u64>, i: u64) -> u64 fails { Bad } { v[i] + fails()? }
+fn with_let(v: Vec<u64>, i: u64) -> u64 fails { Bad } { let x = v[i]; x + fails()? }
+
+test "operator" { let _ = direct([1], 5) ?? 99 }
+test "let first" { let _ = with_let([1], 5) ?? 99 }
